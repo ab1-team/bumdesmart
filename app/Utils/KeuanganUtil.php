@@ -10,6 +10,17 @@ use Illuminate\Support\Facades\DB;
 
 class KeuanganUtil
 {
+    /**
+     * Kode akun "Ikhtisar Laba Rugi Berjalan".
+     * Tenant lama memakai 3.2.01.02, tenant baru memakai 3.2.02.01.
+     */
+    public const KODE_IKHTISAR_LABA_RUGI = ['3.2.01.02', '3.2.02.01'];
+
+    public static function isIkhtisarLabaRugi(?string $kode): bool
+    {
+        return in_array((string) $kode, self::KODE_IKHTISAR_LABA_RUGI, true);
+    }
+
     public static function sumSaldo($account, $bulan = '00'): string
     {
         $saldo = 0;

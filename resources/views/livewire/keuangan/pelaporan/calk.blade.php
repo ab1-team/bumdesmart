@@ -45,7 +45,7 @@
                     @foreach ($akunLevel3->accounts as $index => $account)
                         @php
                             $saldo = KeuanganUtil::sumSaldo($account, $bulan);
-                            if ($account->kode == '3.2.01.02') {
+                            if (KeuanganUtil::isIkhtisarLabaRugi($account->kode)) {
                                 $saldo = KeuanganUtil::saldoLabaRugi($tahun, $bulan);
                             }
                             $saldoAkunLevel3 += $saldo;
