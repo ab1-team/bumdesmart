@@ -28,7 +28,7 @@
                                 <i class="fas fa-edit"></i> Edit
                             </button>
                             <button class="btn btn-sm btn-danger"
-                                wire:click="$dispatch('confirm-delete', {id: {{ $customer->id }}})">
+                                wire:click="konfirmasiHapus({{ $customer->id }})">
                                 <i class="fas fa-trash"></i> Hapus
                             </button>
                         </td>

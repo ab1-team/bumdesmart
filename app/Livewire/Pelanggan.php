@@ -143,10 +143,58 @@ class Pelanggan extends Component
         $this->dispatch('hide-modal', modalId: 'pelangganModal');
     }
 
-    #[On('confirm-delete')]
-    public function delete($id)
+    /**
+     * Cek dulu apakah pelanggan masih punya data transaksi sebelum
+     * menampilkan konfirmasi hapus. Tujuannya agar pelanggan tidak
+     * terhapus sembarangan dan tidak memutus relasi transaksi lama.
+     */
+    public function konfirmasiHapus($id)
     {
-        \App\Models\Customer::find($id)->delete();
+        $customer = \App\Models\Customer::find($id);
+
+        if (! $customer) {
+            $this->dispatch('alert', type: 'error', message: 'Data pelanggan tidak ditemukan');
+
+            return;
+        }
+
+        $jumlahTransaksi = \App\Models\Sale::withTrashed()
+            ->where('customer_id', $id)
+            ->count();
+
+        if ($jumlahTransaksi > 0) {
+            $this->dispatch('alert', type: 'error', message: 'Pelanggan tidak dapat dihapus karena masih memiliki '.$jumlahTransaksi.' data transaksi penjualan');
+
+            return;
+        }
+
+        $this->dispatch('confirm-delete', id: $id);
+    }
+
+    #[On('delete-confirmed')]
+    public function destroy($id)
+    {
+        $customer = \App\Models\Customer::find($id);
+
+        if (! $customer) {
+            $this->dispatch('alert', type: 'error', message: 'Data pelanggan tidak ditemukan');
+
+            return;
+        }
+
+        // Validasi ulang saat eksekusi untuk mencegah data terhapus
+        // jika ada transaksi baru yang masuk setelah konfirmasi.
+        $jumlahTransaksi = \App\Models\Sale::withTrashed()
+            ->where('customer_id', $id)
+            ->count();
+
+        if ($jumlahTransaksi > 0) {
+            $this->dispatch('alert', type: 'error', message: 'Pelanggan tidak dapat dihapus karena masih memiliki '.$jumlahTransaksi.' data transaksi penjualan');
+
+            return;
+        }
+
+        $customer->delete();
         $this->dispatch('alert', type: 'success', message: 'Data pelanggan berhasil dihapus');
     }
 
