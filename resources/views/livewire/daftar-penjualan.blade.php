@@ -21,7 +21,7 @@
                         <td>
                             {{ date('Y-m-d', strtotime($sale->tanggal_transaksi)) }}
                         </td>
-                        <td>{{ $sale->customer->nama_pelanggan }}</td>
+                        <td>{{ $sale->customer->nama_pelanggan ?? 'Umum' }}</td>
                         <td>
                             @if ($sale->status == 'completed')
                                 <span class="badge text-light bg-success">Selesai</span>

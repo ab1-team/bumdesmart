@@ -35,9 +35,9 @@
                     <div class="row justify-content-between mt-3">
                         <div class="col-md-3">
                             <div class="fw-bold">Customer :</div>
-                            <div>{{ $detailSale->customer->nama_pelanggan }}</div>
-                            <div>{{ $detailSale->customer->no_hp }}</div>
-                            <div>{{ $detailSale->customer->alamat }}</div>
+                            <div>{{ $detailSale->customer->nama_pelanggan ?? 'Umum' }}</div>
+                            <div>{{ $detailSale->customer->no_hp ?? '-' }}</div>
+                            <div>{{ $detailSale->customer->alamat ?? '-' }}</div>
                         </div>
                         <div class="col-md-3">
                             <div class="fw-bold">Usaha :</div>
