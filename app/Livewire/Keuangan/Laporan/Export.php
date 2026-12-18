@@ -429,14 +429,13 @@ class Export extends Controller
             $saldoAwal = $saldoAwalKredit - $saldoAwalDebit;
         }
 
-        $saldoBulanLaluDebit = 0;
-        $saldoBulanLaluKredit = 0;
-        for ($i = 1; $i < $bulan; $i++) {
-            $colDebit = 'debit_'.str_pad($i, 2, '0', STR_PAD_LEFT);
-            $colKredit = 'kredit_'.str_pad($i, 2, '0', STR_PAD_LEFT);
-            $saldoBulanLaluDebit += $akun->balance->$colDebit ?? 0;
-            $saldoBulanLaluKredit += $akun->balance->$colKredit ?? 0;
-        }
+        $saldoBulanLalu = KeuanganUtil::bukuBesarSaldoBulanLalu(auth()->user()->business_id, $kodeAkun, $tahun, $bulan);
+        $saldoBulanLaluDebit = $saldoBulanLalu['debit'];
+        $saldoBulanLaluKredit = $saldoBulanLalu['kredit'];
+        $isPeriodeTahunan = $bulan === '-' || $bulan === '' || $bulan === null;
+        $tanggalBulanLalu = $isPeriodeTahunan
+            ? $tahun.'-01-01'
+            : $tahun.'-'.str_pad((string) (int) $bulan, 2, '0', STR_PAD_LEFT).'-01';
 
         if ($akun->jenis_mutasi == 'debit') {
             $saldoBulanLalu = $saldoBulanLaluDebit - $saldoBulanLaluKredit;
@@ -466,7 +465,7 @@ class Export extends Controller
         ];
         $rows[] = [
             '',
-            $tahun.'-'.$bulan.'-01',
+            $tanggalBulanLalu,
             '',
             'Komulatif Transaksi s/d Bulan Lalu',
             $this->rupiah($saldoBulanLaluDebit),

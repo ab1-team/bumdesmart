@@ -358,9 +358,10 @@ class ExportCsv extends Controller
             },
         ])->first();
 
-        $namaBulan = $this->bulanNama($bulan);
+        $isPeriodeTahunan = $bulan === '-' || $bulan === '' || $bulan === null;
+        $namaBulan = $isPeriodeTahunan ? (string) $tahun : $this->bulanNama((string) $bulan);
 
-        $balance = $akun?->balance->first();
+        $balance = $akun?->balance;
         $saldoAwalDebit = $balance ? (float) $balance->debit_00 : 0;
         $saldoAwalKredit = $balance ? (float) $balance->kredit_00 : 0;
 
@@ -368,7 +369,7 @@ class ExportCsv extends Controller
             $q->where('rekening_debit', $kodeAkun)->orWhere('rekening_kredit', $kodeAkun);
         });
 
-        if ($bulan === '-' || $bulan === '' || $bulan === null) {
+        if ($isPeriodeTahunan) {
             $paymentsQuery->whereYear('tanggal_pembayaran', $tahun);
         } else {
             $paymentsQuery->where('tanggal_pembayaran', 'LIKE', $tahun . '-' . str_pad((string) (int) $bulan, 2, '0', STR_PAD_LEFT) . '-%');
@@ -376,15 +377,26 @@ class ExportCsv extends Controller
 
         $payments = $paymentsQuery->orderBy('tanggal_pembayaran', 'asc')->orderBy('id', 'asc')->get();
 
+        $saldoBulanLalu = KeuanganUtil::bukuBesarSaldoBulanLalu(auth()->user()->business_id, $kodeAkun, $tahun, $bulan);
+        $saldoBulanLaluDebit = $saldoBulanLalu['debit'];
+        $saldoBulanLaluKredit = $saldoBulanLalu['kredit'];
+
+        $isDebitMutasi = ($akun && $akun->jenis_mutasi === 'debit');
+        if ($isDebitMutasi) {
+            $saldoAwal = $saldoAwalDebit - $saldoAwalKredit;
+            $saldoBulanLalu = $saldoBulanLaluDebit - $saldoBulanLaluKredit;
+        } else {
+            $saldoAwal = $saldoAwalKredit - $saldoAwalDebit;
+            $saldoBulanLalu = $saldoBulanLaluKredit - $saldoBulanLaluDebit;
+        }
+
+        $saldo = $saldoAwal + $saldoBulanLalu;
+        $tanggalBulanLalu = $isPeriodeTahunan
+            ? $tahun . '-01-01'
+            : $tahun . '-' . str_pad((string) (int) $bulan, 2, '0', STR_PAD_LEFT) . '-01';
+
         $headers = ['No', 'Tanggal', 'Ref', 'Keterangan', 'Debit', 'Kredit', 'Saldo', 'P'];
         $rows = [];
-
-        $saldo = 0;
-        if ($akun && property_exists($akun, 'jenis_mutasi') && $akun->jenis_mutasi === 'debit') {
-            $saldo = $saldoAwalDebit - $saldoAwalKredit;
-        } else {
-            $saldo = $saldoAwalKredit - $saldoAwalDebit;
-        }
 
         $rows[] = [
             '',
@@ -393,28 +405,27 @@ class ExportCsv extends Controller
             'Komulatif Transaksi Awal Tahun ' . $tahun,
             $this->fmt($saldoAwalDebit),
             $this->fmt($saldoAwalKredit),
-            ($saldo < 0 ? '(' . $this->fmt(abs($saldo)) . ')' : $this->fmt($saldo)),
+            ($saldoAwal < 0 ? '(' . $this->fmt(abs($saldoAwal)) . ')' : $this->fmt($saldoAwal)),
             '',
         ];
         $rows[] = [
             '',
-            $tahun . '-' . str_pad((string) (int) $bulan, 2, '0', STR_PAD_LEFT) . '-01',
+            $tanggalBulanLalu,
             '',
             'Komulatif Transaksi s/d Bulan Lalu',
-            '',
-            '',
-            '',
+            $this->fmt($saldoBulanLaluDebit),
+            $this->fmt($saldoBulanLaluKredit),
+            ($saldo < 0 ? '(' . $this->fmt(abs($saldo)) . ')' : $this->fmt($saldo)),
             '',
         ];
 
         $sumDebit = 0; $sumKredit = 0;
-        $isDebitMutasi = ($akun && property_exists($akun, 'jenis_mutasi') && $akun->jenis_mutasi === 'debit');
         foreach ($payments as $i => $p) {
             $debit = 0; $kredit = 0;
-            $isDebit = ($p->rekening_debit === $kodeAkun);
-            if ($isDebit) {
+            if ($p->rekening_debit === $kodeAkun) {
                 $debit = (float) $p->total_harga;
-            } else {
+            }
+            if ($p->rekening_kredit === $kodeAkun) {
                 $kredit = (float) $p->total_harga;
             }
 
@@ -438,11 +449,25 @@ class ExportCsv extends Controller
         }
 
         $saldoAkhir = $saldo;
-        if ($isDebitMutasi) {
-            $saldoSdBulanIni = $saldoAwalDebit - $saldoAwalKredit + $sumDebit - $sumKredit;
-        } else {
-            $saldoSdBulanIni = $saldoAwalKredit - $saldoAwalDebit + $sumKredit - $sumDebit;
-        }
+        $rows[] = [
+            '', '', '', 'Total Transaksi Bulan ' . $namaBulan,
+            $this->fmt($sumDebit), $this->fmt($sumKredit),
+            ($saldoAkhir < 0 ? '(' . $this->fmt(abs($saldoAkhir)) . ')' : $this->fmt($saldoAkhir)),
+            '',
+        ];
+        $rows[] = [
+            '', '', '', 'Total Transaksi Sampai Dengan Bulan ' . $namaBulan,
+            $this->fmt($sumDebit + $saldoBulanLaluDebit), $this->fmt($sumKredit + $saldoBulanLaluKredit),
+            ($saldoAkhir < 0 ? '(' . $this->fmt(abs($saldoAkhir)) . ')' : $this->fmt($saldoAkhir)),
+            '',
+        ];
+        $rows[] = [
+            '', '', '', 'Total Transaksi Komulatif Sampai Dengan ' . $tahun,
+            $this->fmt($sumDebit + $saldoBulanLaluDebit + $saldoAwalDebit),
+            $this->fmt($sumKredit + $saldoBulanLaluKredit + $saldoAwalKredit),
+            ($saldoAkhir < 0 ? '(' . $this->fmt(abs($saldoAkhir)) . ')' : $this->fmt($saldoAkhir)),
+            '',
+        ];
 
         return $this->streamCsv(
             'laporan-buku-besar.pdf',
@@ -453,11 +478,7 @@ class ExportCsv extends Controller
                 'title' => null,
                 'headers' => $headers,
                 'rows' => $rows,
-                'footer' => [
-                    '', '', '', 'Total Transaksi Bulan ' . $namaBulan,
-                    $this->fmt($sumDebit), $this->fmt($sumKredit),
-                    ($saldoAkhir < 0 ? '(' . $this->fmt(abs($saldoAkhir)) . ')' : $this->fmt($saldoAkhir)), ''
-                ],
+                'footer' => null,
             ]]
         );
     }

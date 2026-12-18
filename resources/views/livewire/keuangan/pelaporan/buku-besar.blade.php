@@ -8,16 +8,9 @@
         $saldoAwal = $saldoAwalKredit - $saldoAwalDebit;
     }
 
-    $saldoBulanLaluDebit = 0;
-    $saldoBulanLaluKredit = 0;
-
-    // Loop dari bulan 1 sampai bulan - 1 untuk mendapatkan komulatif transaksi s/d bulan lalu
-    for ($i = 1; $i < $bulan; $i++) {
-        $colDebit = 'debit_' . str_pad($i, 2, '0', STR_PAD_LEFT);
-        $colKredit = 'kredit_' . str_pad($i, 2, '0', STR_PAD_LEFT);
-        $saldoBulanLaluDebit += $akun->balance->$colDebit ?? 0;
-        $saldoBulanLaluKredit += $akun->balance->$colKredit ?? 0;
-    }
+    $saldoBulanLaluDebit = $saldoBulanLaluDebit ?? 0;
+    $saldoBulanLaluKredit = $saldoBulanLaluKredit ?? 0;
+    $tanggalBulanLalu = $tanggalBulanLalu ?? ($tahun . '-' . (($bulan === '-' || $bulan === '' || $bulan === null) ? '01' : str_pad((string) (int) $bulan, 2, '0', STR_PAD_LEFT)) . '-01');
 
     if ($akun->jenis_mutasi == 'debit') {
         $saldoBulanLalu = $saldoBulanLaluDebit - $saldoBulanLaluKredit;
@@ -66,7 +59,7 @@
         </tr>
         <tr style="background-color: #fefefe">
             <td style="border: 0;"></td>
-            <td style="text-align: center; border: 0;">{{ $tahun . '-' . $bulan . '-01' }}</td>
+            <td style="text-align: center; border: 0;">{{ $tanggalBulanLalu }}</td>
             <td style="border: 0;"></td>
             <td style="border: 0;">Komulatif Transaksi s/d Bulan Lalu</td>
             <td style="border: 0;">{{ number_format($saldoBulanLaluDebit, 2, ',', '.') }}</td>

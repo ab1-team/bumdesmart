@@ -217,6 +217,14 @@ class Cetak extends Controller
 
         $payments = $paymentsQuery->orderBy('tanggal_pembayaran', 'asc')->orderBy('id', 'asc')->get();
 
+        $saldoBulanLalu = KeuanganUtil::bukuBesarSaldoBulanLalu(auth()->user()->business_id, $kodeAkun, $tahun, $bulan);
+        $saldoBulanLaluDebit = $saldoBulanLalu['debit'];
+        $saldoBulanLaluKredit = $saldoBulanLalu['kredit'];
+        $isPeriodeTahunan = $bulan === '-' || $bulan === '' || $bulan === null;
+        $tanggalBulanLalu = $isPeriodeTahunan
+            ? $tahun.'-01-01'
+            : $tahun.'-'.str_pad((string) (int) $bulan, 2, '0', STR_PAD_LEFT).'-01';
+
         $title = 'Buku Besar ' . ($akun->nama ?? '');
         $periodeParts = [];
         if ($bulan != '-') {
@@ -227,7 +235,7 @@ class Cetak extends Controller
         $namaBulan = implode(' ', $periodeParts);
         $subtitle = 'Periode: '.$namaBulan;
 
-        $html = view('livewire.keuangan.pelaporan.buku-besar', compact('title', 'subtitle', 'akun', 'payments', 'tahun', 'bulan', 'namaBulan'))->render();
+        $html = view('livewire.keuangan.pelaporan.buku-besar', compact('title', 'subtitle', 'akun', 'payments', 'tahun', 'bulan', 'namaBulan', 'saldoBulanLaluDebit', 'saldoBulanLaluKredit', 'tanggalBulanLalu'))->render();
 
         return $this->streamPdf($html, 'laporan-buku-besar.pdf');
     }

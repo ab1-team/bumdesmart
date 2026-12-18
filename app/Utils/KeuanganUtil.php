@@ -42,6 +42,28 @@ class KeuanganUtil
         return $saldo;
     }
 
+    /**
+     * Hitung mutasi debit/kredit buku besar sejak Januari s/d bulan sebelum bulan laporan.
+     *
+     * Dihitung langsung dari tabel payments (bukan kolom bulanan di balances) agar
+     * laporan tetap benar walaupun kolom bulanan balances tidak sinkron.
+     */
+    public static function bukuBesarSaldoBulanLalu($businessId, string $kodeAkun, $tahun, $bulan): array
+    {
+        if ($bulan === '-' || $bulan === '' || $bulan === null) {
+            return ['debit' => 0.0, 'kredit' => 0.0];
+        }
+
+        $base = Payment::where('business_id', $businessId)
+            ->whereYear('tanggal_pembayaran', $tahun)
+            ->whereMonth('tanggal_pembayaran', '<', (int) $bulan);
+
+        return [
+            'debit' => (float) (clone $base)->where('rekening_debit', $kodeAkun)->sum('total_harga'),
+            'kredit' => (float) (clone $base)->where('rekening_kredit', $kodeAkun)->sum('total_harga'),
+        ];
+    }
+
     public static function saldoKas($tahun, $bulan): string
     {
         $accounts = Account::where([
