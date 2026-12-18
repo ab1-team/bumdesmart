@@ -21,25 +21,74 @@ class KeuanganUtil
         return in_array((string) $kode, self::KODE_IKHTISAR_LABA_RUGI, true);
     }
 
-    public static function sumSaldo($account, $bulan = '00'): string
+    private static array $paymentTotalCache = [];
+
+    public static function sumSaldo($account, $bulan = '00', $tahun = null): string
     {
-        $saldo = 0;
-        if ($account->balance) {
-            $bulan = intval($bulan);
-            for ($i = 0; $i <= $bulan; $i++) {
-                $kolomDebit = 'debit_' . str_pad($i, 2, '0', STR_PAD_LEFT);
-                $kolomKredit = 'kredit_' . str_pad($i, 2, '0', STR_PAD_LEFT);
+        $balance = $account->balance ?? null;
+        $tahun = $tahun ?? $balance?->tahun ?? date('Y');
 
-                $saldoAkun = $account->balance->$kolomDebit - $account->balance->$kolomKredit;
-                if ($account->jenis_mutasi == 'kredit') {
-                    $saldoAkun = $account->balance->$kolomKredit - $account->balance->$kolomDebit;
-                }
+        $saldoAwalDebit = (float) ($balance->debit_00 ?? 0);
+        $saldoAwalKredit = (float) ($balance->kredit_00 ?? 0);
+        $isKredit = $account->jenis_mutasi == 'kredit';
 
-                $saldo += $saldoAkun;
-            }
+        if ($isKredit) {
+            $saldo = $saldoAwalKredit - $saldoAwalDebit;
+        } else {
+            $saldo = $saldoAwalDebit - $saldoAwalKredit;
         }
 
-        return $saldo;
+        $bulanInt = ($bulan === '-' || $bulan === '' || $bulan === null) ? 12 : (int) $bulan;
+        $bulanInt = max(0, min(12, $bulanInt));
+        if ($bulanInt === 0) {
+            return (string) $saldo;
+        }
+
+        $businessId = $account->business_id ?? auth()->user()?->business_id;
+
+        // Mutasi dihitung langsung dari payments agar tidak terpengaruh kolom bulanan balances yang tidak sinkron.
+        $totals = self::paymentTotalsForSaldo($businessId, (string) $tahun, $bulanInt);
+        $debit = (float) ($totals['debit'][$account->kode] ?? 0);
+        $kredit = (float) ($totals['kredit'][$account->kode] ?? 0);
+
+        if ($isKredit) {
+            $saldo += $kredit - $debit;
+        } else {
+            $saldo += $debit - $kredit;
+        }
+
+        return (string) $saldo;
+    }
+
+    private static function paymentTotalsForSaldo($businessId, string $tahun, int $bulanInt): array
+    {
+        $cacheKey = $businessId.'|'.$tahun.'|'.$bulanInt;
+        if (isset(self::$paymentTotalCache[$cacheKey])) {
+            return self::$paymentTotalCache[$cacheKey];
+        }
+
+        $base = Payment::where('business_id', $businessId)
+            ->whereYear('tanggal_pembayaran', $tahun)
+            ->whereMonth('tanggal_pembayaran', '<=', $bulanInt);
+
+        $debit = (clone $base)
+            ->whereNotNull('rekening_debit')
+            ->selectRaw('rekening_debit as kode, SUM(total_harga) as total')
+            ->groupBy('rekening_debit')
+            ->pluck('total', 'kode')
+            ->all();
+
+        $kredit = (clone $base)
+            ->whereNotNull('rekening_kredit')
+            ->selectRaw('rekening_kredit as kode, SUM(total_harga) as total')
+            ->groupBy('rekening_kredit')
+            ->pluck('total', 'kode')
+            ->all();
+
+        return self::$paymentTotalCache[$cacheKey] = [
+            'debit' => $debit,
+            'kredit' => $kredit,
+        ];
     }
 
     /**
@@ -80,7 +129,7 @@ class KeuanganUtil
 
         $saldo = 0;
         foreach ($accounts as $account) {
-            $saldo += self::sumSaldo($account, $bulan);
+            $saldo += self::sumSaldo($account, $bulan, $tahun);
         }
 
         return $saldo;
@@ -99,7 +148,7 @@ class KeuanganUtil
     public static function labaRugi($tahun, $bulan = '00'): array
     {
         $business_id = auth()->user()->business_id;
-        $bulanInt = intval($bulan);
+        $bulanInt = ($bulan === '-' || $bulan === '' || $bulan === null) ? 12 : intval($bulan);
 
         $accounts = Account::where('business_id', $business_id)
             ->where(function ($q) {
@@ -115,10 +164,10 @@ class KeuanganUtil
             ->get()
             ->keyBy('kode');
 
-        $getS = function ($kode, $bln) use ($accounts) {
+        $getS = function ($kode, $bln) use ($accounts, $tahun) {
             $acc = $accounts->get($kode);
             if (!$acc) return 0;
-            return (float)self::sumSaldo($acc, $bln);
+            return (float)self::sumSaldo($acc, $bln, $tahun);
         };
 
         $getV = function ($kode) use ($getS, $bulanInt) {

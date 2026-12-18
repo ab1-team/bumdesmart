@@ -33,7 +33,7 @@
                     @php
                         $saldoAkun = 0;
                         foreach ($akunLevel3->accounts as $account) {
-                            $saldo = KeuanganUtil::sumSaldo($account, $bulan);
+                            $saldo = KeuanganUtil::sumSaldo($account, $bulan, $tahun);
                             if (KeuanganUtil::isIkhtisarLabaRugi($account->kode)) {
                                 $saldo = KeuanganUtil::saldoLabaRugi($tahun, $bulan);
                             }

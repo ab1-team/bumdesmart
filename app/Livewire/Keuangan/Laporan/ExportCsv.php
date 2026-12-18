@@ -550,6 +550,9 @@ class ExportCsv extends Controller
             'akunLevel2.akunLevel3.accounts' => function ($query) use ($business) {
                 $query->where('business_id', $business->id);
             },
+            'akunLevel2.akunLevel3.accounts.balance' => function ($query) use ($business, $tahun) {
+                $query->where('business_id', $business->id)->where('tahun', $tahun);
+            },
         ])->where('id', '<=', '3')->get();
 
         $headers = ['Kode', 'Nama', 'Saldo'];
@@ -561,7 +564,7 @@ class ExportCsv extends Controller
                 $sectionRows[] = [$a2->kode, $a2->nama, ''];
                 foreach ($a2->akunLevel3 as $a3) {
                     foreach ($a3->accounts as $acc) {
-                        $saldo = (float) KeuanganUtil::sumSaldo($acc, (int) $bulan);
+                        $saldo = (float) KeuanganUtil::sumSaldo($acc, $bulan, $tahun);
                         if (KeuanganUtil::isIkhtisarLabaRugi($acc->kode) && method_exists(KeuanganUtil::class, 'saldoLabaRugi')) {
                             $saldo = (float) KeuanganUtil::saldoLabaRugi($tahun, $bulan);
                         }

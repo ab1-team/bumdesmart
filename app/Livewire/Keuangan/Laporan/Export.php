@@ -587,7 +587,7 @@ class Export extends Controller
                 foreach ($akunLevel2->akunLevel3 as $akunLevel3) {
                     $saldoAkun = 0;
                     foreach ($akunLevel3->accounts as $account) {
-                        $saldo = KeuanganUtil::sumSaldo($account, (int) $bulan);
+                        $saldo = KeuanganUtil::sumSaldo($account, $bulan, $tahun);
                         if (KeuanganUtil::isIkhtisarLabaRugi($account->kode)) {
                             $saldo = KeuanganUtil::saldoLabaRugi($tahun, $bulan);
                         }
@@ -666,7 +666,7 @@ class Export extends Controller
                 foreach ($akunLevel2->akunLevel3 as $akunLevel3) {
                     $saldoLevel3 = 0;
                     foreach ($akunLevel3->accounts as $account) {
-                        $saldo = KeuanganUtil::sumSaldo($account, (int) $bulan);
+                        $saldo = KeuanganUtil::sumSaldo($account, $bulan, $tahun);
                         if (KeuanganUtil::isIkhtisarLabaRugi($account->kode)) {
                             $saldo = KeuanganUtil::saldoLabaRugi($tahun, $bulan);
                         }

@@ -44,7 +44,7 @@
                     @endphp
                     @foreach ($akunLevel3->accounts as $index => $account)
                         @php
-                            $saldo = KeuanganUtil::sumSaldo($account, $bulan);
+                            $saldo = KeuanganUtil::sumSaldo($account, $bulan, $tahun);
                             if (KeuanganUtil::isIkhtisarLabaRugi($account->kode)) {
                                 $saldo = KeuanganUtil::saldoLabaRugi($tahun, $bulan);
                             }
