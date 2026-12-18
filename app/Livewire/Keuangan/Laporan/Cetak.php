@@ -204,13 +204,18 @@ class Cetak extends Controller
             },
         ])->first();
 
-        $payments = Payment::where([
-            ['business_id', auth()->user()->business_id],
-            ['tanggal_pembayaran', 'LIKE', $tahun.'-'.$bulan.'-%'],
-        ])->where(function ($query) use ($kodeAkun) {
+        $paymentsQuery = Payment::where('business_id', auth()->user()->business_id)->where(function ($query) use ($kodeAkun) {
             $query->where('rekening_debit', $kodeAkun)
                 ->orWhere('rekening_kredit', $kodeAkun);
-        })->orderBy('tanggal_pembayaran', 'asc')->orderBy('id', 'asc')->get();
+        });
+
+        if ($bulan === '-' || $bulan === '' || $bulan === null) {
+            $paymentsQuery->whereYear('tanggal_pembayaran', $tahun);
+        } else {
+            $paymentsQuery->where('tanggal_pembayaran', 'LIKE', $tahun.'-'.str_pad((string) (int) $bulan, 2, '0', STR_PAD_LEFT).'-%');
+        }
+
+        $payments = $paymentsQuery->orderBy('tanggal_pembayaran', 'asc')->orderBy('id', 'asc')->get();
 
         $title = 'Buku Besar ' . ($akun->nama ?? '');
         $periodeParts = [];

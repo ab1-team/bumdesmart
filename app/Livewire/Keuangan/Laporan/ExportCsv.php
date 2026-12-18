@@ -364,12 +364,17 @@ class ExportCsv extends Controller
         $saldoAwalDebit = $balance ? (float) $balance->debit_00 : 0;
         $saldoAwalKredit = $balance ? (float) $balance->kredit_00 : 0;
 
-        $payments = Payment::where([
-            ['business_id', auth()->user()->business_id],
-            ['tanggal_pembayaran', 'LIKE', $tahun . '-' . $bulan . '-%'],
-        ])->where(function ($q) use ($kodeAkun) {
+        $paymentsQuery = Payment::where('business_id', auth()->user()->business_id)->where(function ($q) use ($kodeAkun) {
             $q->where('rekening_debit', $kodeAkun)->orWhere('rekening_kredit', $kodeAkun);
-        })->orderBy('tanggal_pembayaran', 'asc')->orderBy('id', 'asc')->get();
+        });
+
+        if ($bulan === '-' || $bulan === '' || $bulan === null) {
+            $paymentsQuery->whereYear('tanggal_pembayaran', $tahun);
+        } else {
+            $paymentsQuery->where('tanggal_pembayaran', 'LIKE', $tahun . '-' . str_pad((string) (int) $bulan, 2, '0', STR_PAD_LEFT) . '-%');
+        }
+
+        $payments = $paymentsQuery->orderBy('tanggal_pembayaran', 'asc')->orderBy('id', 'asc')->get();
 
         $headers = ['No', 'Tanggal', 'Ref', 'Keterangan', 'Debit', 'Kredit', 'Saldo', 'P'];
         $rows = [];
