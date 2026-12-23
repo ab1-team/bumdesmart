@@ -203,6 +203,28 @@ class PurchaseInventoryDebitSyncTest extends TestCase
         $this->assertSoftDeleted('payments', ['id' => $acquisition->id]);
     }
 
+    public function test_audit_respects_one_cent_tolerance_in_both_directions(): void
+    {
+        $withinShortfall = $this->purchase(901, 100);
+        $withinExcess = $this->purchase(902, 100);
+        $outsideShortfall = $this->purchase(903, 100);
+        $outsideExcess = $this->purchase(904, 100);
+        $this->payment($withinShortfall, 99.99);
+        $this->payment($withinExcess, 100.01);
+        $this->payment($outsideShortfall, 99.98);
+        $this->payment($outsideExcess, 100.02);
+
+        [$count, $output] = $this->audit();
+
+        $this->assertSame(2, $count);
+        $this->assertStringNotContainsString('ID=901 ', $output);
+        $this->assertStringNotContainsString('ID=902 ', $output);
+        $this->assertStringContainsString('ID=903 ', $output);
+        $this->assertStringContainsString('ID=904 ', $output);
+        $this->assertStringContainsString('selisih=0.02', $output);
+        $this->assertStringContainsString('selisih=-0.02', $output);
+    }
+
     public function test_purchase_225_deleting_acquisition_without_replacement_keeps_inventory_debit(): void
     {
         $purchase = $this->purchase(225, 2450000);
