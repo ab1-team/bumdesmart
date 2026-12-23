@@ -7,6 +7,7 @@ use App\Models\Purchase;
 use App\Models\Supplier;
 use App\Traits\WithTable;
 use App\Utils\PaymentUtil;
+use App\Utils\PurchasePaymentSync;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Renderless;
@@ -204,14 +205,16 @@ class TambahPembelian extends Component
             'status' => $purchase->status,
         ];
 
-        // Try to infer payment info from latest payment
         $payment = \App\Models\Payment::where('transaction_id', $purchase->id)
+            ->where('business_id', $purchase->business_id)
             ->where('jenis_transaksi', 'purchase')
+            ->where('rekening_debit', '1.1.03.01')
+            ->whereNotIn('metode_pembayaran', ['piutang', 'diskon', 'cashback'])
             ->orderBy('id', 'desc')
             ->first();
 
         if ($payment) {
-            $this->existingData['metodeBayar'] = $payment->metode_pembayaran;
+            $this->existingData['metodeBayar'] = $payment->metode_pembayaran === 'cash' ? 'tunai' : $payment->metode_pembayaran;
             $this->existingData['noRekening'] = $payment->no_referensi;
         }
     }
@@ -370,10 +373,18 @@ class TambahPembelian extends Component
                 $no_pembelian = $data['nomorPembelian'];
             }
 
+            $settlementTotal = 0;
+
             // Handle Update vs Create
             if ($this->purchaseId) {
                 // UPDATE: Update existing records and handle stock changes
-                $purchase = Purchase::find($this->purchaseId);
+                $purchase = Purchase::where('business_id', $this->businessId)
+                    ->lockForUpdate()->findOrFail($this->purchaseId);
+                $settlementTotal = (float) $purchase->payments()
+                    ->where('business_id', $this->businessId)
+                    ->where('rekening_debit', '2.1.01.01')
+                    ->whereNotIn('metode_pembayaran', ['piutang', 'diskon', 'cashback'])
+                    ->sum('total_harga');
 
                 // 1. Reverse Stock for existing details
                 foreach ($purchase->purchaseDetails as $oldDetail) {
@@ -390,24 +401,14 @@ class TambahPembelian extends Component
                 \App\Models\BatchMovement::whereIn('stock_movement_id', $stockMovementIds)->delete();
                 \App\Models\StockMovement::whereIn('id', $stockMovementIds)->delete();
 
-                // Delete Payments (Safe to recreate) — forceDelete to bypass SoftDeletes (UNIQUE on no_pembayaran)
-                \App\Models\Payment::where('transaction_id', $purchase->id)
+                \App\Models\Payment::withTrashed()->where('transaction_id', $purchase->id)
+                    ->where('business_id', $this->businessId)
                     ->where('jenis_transaksi', 'purchase')
+                    ->where(function ($query) {
+                        $query->where('rekening_debit', '1.1.03.01')
+                            ->orWhereIn('metode_pembayaran', ['diskon', 'cashback']);
+                    })
                     ->forceDelete();
-                $poNumbers = Purchase::withTrashed()->whereIn('no_pembelian', array_unique(array_filter([
-                    $purchase->no_pembelian,
-                    $data['nomorPembelian'] ?? null,
-                ])))->pluck('no_pembelian')->all();
-                $poSuffixes = ['', '-CR', '-DISC', '-CSHBK'];
-                $noPembayaranVariants = [];
-                foreach ($poNumbers as $no) {
-                    foreach ($poSuffixes as $suffix) {
-                        $noPembayaranVariants[] = $no.$suffix;
-                    }
-                }
-                if (! empty($noPembayaranVariants)) {
-                    \App\Models\Payment::withTrashed()->whereIn('no_pembayaran', $noPembayaranVariants)->forceDelete();
-                }
 
                 // 3. Update Purchase Header
                 $purchase->update([
@@ -699,12 +700,12 @@ class TambahPembelian extends Component
             $timestamp = now();
 
             // 5a. Main Purchase Payment (Inventory Acquisition) - Cash Part
-            $cashAmount = ($bayar >= $total) ? $total : $bayar;
+            $cashAmount = max(0, min($total, $bayar - $settlementTotal));
             if ($cashAmount > 0) {
                 $payments[] = [
                     'business_id' => $this->businessId,
                     'user_id' => auth()->user()->id,
-                    'no_pembayaran' => $no_pembelian,
+                    'no_pembayaran' => PurchasePaymentSync::uniquePaymentNumber($no_pembelian),
                     'tanggal_pembayaran' => $data['tanggalPembelian'],
                     'jenis_transaksi' => 'purchase',
                     'transaction_id' => $purchase->id,
@@ -725,7 +726,7 @@ class TambahPembelian extends Component
                 $payments[] = [
                     'business_id' => $this->businessId,
                     'user_id' => auth()->user()->id,
-                    'no_pembayaran' => $no_pembelian.'-CR',
+                    'no_pembayaran' => PurchasePaymentSync::uniquePaymentNumber($no_pembelian.'-CR'),
                     'tanggal_pembayaran' => $data['tanggalPembelian'],
                     'jenis_transaksi' => 'purchase',
                     'transaction_id' => $purchase->id,
@@ -745,7 +746,7 @@ class TambahPembelian extends Component
                 $payments[] = [
                     'business_id' => $this->businessId,
                     'user_id' => auth()->user()->id,
-                    'no_pembayaran' => $no_pembelian.'-DISC',
+                    'no_pembayaran' => PurchasePaymentSync::uniquePaymentNumber($no_pembelian.'-DISC'),
                     'tanggal_pembayaran' => $data['tanggalPembelian'],
                     'jenis_transaksi' => 'purchase',
                     'transaction_id' => $purchase->id,
@@ -765,7 +766,7 @@ class TambahPembelian extends Component
                 $payments[] = [
                     'business_id' => $this->businessId,
                     'user_id' => auth()->user()->id,
-                    'no_pembayaran' => $no_pembelian.'-CSHBK',
+                    'no_pembayaran' => PurchasePaymentSync::uniquePaymentNumber($no_pembelian.'-CSHBK'),
                     'tanggal_pembayaran' => $data['tanggalPembelian'],
                     'jenis_transaksi' => 'purchase',
                     'transaction_id' => $purchase->id,
@@ -784,6 +785,8 @@ class TambahPembelian extends Component
             if (! empty($payments)) {
                 \App\Models\Payment::insert($payments);
             }
+
+            PurchasePaymentSync::ensureInventoryDebit($purchase);
 
             DB::commit();
             $this->dispatch('alert', type: 'success', message: 'Transaksi berhasil disimpan');

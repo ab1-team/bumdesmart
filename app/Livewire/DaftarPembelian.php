@@ -4,6 +4,7 @@ namespace App\Livewire;
 
 use App\Traits\WithTable;
 use App\Utils\PaymentUtil;
+use App\Utils\PurchasePaymentSync;
 use App\Utils\TableUtil;
 use DB;
 use Livewire\Attributes\On;
@@ -115,59 +116,17 @@ class DaftarPembelian extends Component
     #[On('deletePayment')]
     public function deletePayment($id)
     {
-        $payment = \App\Models\Payment::where('id', $id)->first();
-        $purchaseId = $payment->transaction_id;
+        $purchaseId = DB::transaction(function () use ($id) {
+            $payment = \App\Models\Payment::where('business_id', $this->businessId)
+                ->where('jenis_transaksi', 'purchase')->findOrFail($id);
+            $purchase = \App\Models\Purchase::where('business_id', $this->businessId)
+                ->lockForUpdate()->findOrFail($payment->transaction_id);
+            $payment->delete();
+            PurchasePaymentSync::ensureInventoryDebit($purchase);
+            PurchasePaymentSync::refreshPaymentStatus($purchase);
 
-        // Capture state BEFORE delete so we know if PO was previously completed
-        $purchaseBeforeDelete = \App\Models\Purchase::where('id', $purchaseId)->first();
-        $wasCompleted = $purchaseBeforeDelete
-            && in_array(strtolower($purchaseBeforeDelete->status), ['completed', 'lunas', 'paid']);
-
-        $sisaBayar = \App\Models\Payment::where('transaction_id', $purchaseId)
-            ->where('id', '!=', $id)
-            ->whereNotIn('metode_pembayaran', ['piutang', 'diskon', 'cashback'])
-            ->sum('total_harga');
-
-        $payment->delete();
-
-        $totalPurchase = \App\Models\Purchase::where('id', $purchaseId)->value('total');
-        $newUtang = $totalPurchase - $sisaBayar;
-
-        // SPECIAL CASE: PO was previously COMPLETED and now a payment is being deleted.
-        // Revert: status -> 'utang', dibayar -> 0 (kosong), jumlah_utang -> full total.
-        if ($wasCompleted) {
-            \App\Models\Purchase::where('id', $purchaseId)->update([
-                'dibayar' => 0,
-                'jumlah_utang' => $totalPurchase,
-                'kembalian' => 0,
-                'status' => 'utang',
-            ]);
-
-            $this->detailPurchase = \App\Models\Purchase::with('payments')->where('id', $purchaseId)->first();
-
-            $this->dispatch('hide-modal', modalId: 'detailPembayaranModal');
-            $this->dispatch('alert', type: 'success', message: 'Pembayaran dihapus. Status pembelian dikembalikan ke Utang.');
-            $this->dispatch('$refresh');
-            return;
-        }
-
-        // NORMAL FLOW (PO was not 'completed'):
-        // - completed if fully paid
-        // - partial if some payment remains but debt also remains
-        // - utang if no payments at all (sisaBayar = 0)
-        $status = 'utang';
-        if ($sisaBayar >= $totalPurchase) {
-            $status = 'completed';
-        } elseif ($sisaBayar > 0 && $sisaBayar < $totalPurchase) {
-            $status = 'partial';
-        }
-
-        \App\Models\Purchase::where('id', $purchaseId)->update([
-            'dibayar' => $sisaBayar,
-            'jumlah_utang' => max(0, $newUtang),
-            'kembalian' => 0,
-            'status' => $status,
-        ]);
+            return $purchase->id;
+        });
 
         $this->detailPurchase = \App\Models\Purchase::with('payments')->where('id', $purchaseId)->first();
 
@@ -230,42 +189,28 @@ class DaftarPembelian extends Component
             : null;
         $noReferensi = $bankAccount ? $bankAccount->no_rek_bank : ($this->noRekening ?: null);
 
-        $payment = \App\Models\Payment::create([
-            'business_id' => $this->businessId,
-            'user_id' => auth()->user()->id,
-            'no_pembayaran' => $this->nomorPembayaran,
-            'tanggal_pembayaran' => $this->tanggalPembayaran,
-            'jenis_transaksi' => 'purchase',
-            'transaction_id' => $this->detailPurchase->id,
-            'total_harga' => $jumlahBayar,
-            'metode_pembayaran' => $this->metodePembayaran,
-            'no_referensi' => $noReferensi,
-            'catatan' => $this->keterangan,
-            'rekening_debit' => '2.1.01.01', // Hutang
-            'rekening_kredit' => $rekening['purchase']['rekening_kredit'], // Kas/Bank
-        ]);
+        DB::transaction(function () use ($jumlahBayar, $rekening, $noReferensi) {
+            $purchase = \App\Models\Purchase::where('business_id', $this->businessId)
+                ->lockForUpdate()->findOrFail($this->detailPurchase->id);
+            PurchasePaymentSync::ensureInventoryDebit($purchase);
 
-        $actualPayments = \App\Models\Payment::where('transaction_id', $this->detailPurchase->id)
-            ->whereNotIn('metode_pembayaran', ['piutang', 'diskon', 'cashback'])
-            ->get();
-        $totalDibayar = $this->sudahDibayar + $jumlahBayar;
-        // Status logic:
-        // - completed if fully paid
-        // - partial if partially paid (some payment remains but debt also remains)
-        // - utang if no payments at all
-        $status = 'utang';
-        if ($totalDibayar >= $this->detailPurchase->total) {
-            $status = 'completed';
-        } elseif ($totalDibayar > 0 && $totalDibayar < $this->detailPurchase->total) {
-            $status = 'partial';
-        }
+            \App\Models\Payment::create([
+                'business_id' => $this->businessId,
+                'user_id' => auth()->user()->id,
+                'no_pembayaran' => PurchasePaymentSync::uniquePaymentNumber($this->nomorPembayaran),
+                'tanggal_pembayaran' => $this->tanggalPembayaran,
+                'jenis_transaksi' => 'purchase',
+                'transaction_id' => $this->detailPurchase->id,
+                'total_harga' => $jumlahBayar,
+                'metode_pembayaran' => $this->metodePembayaran,
+                'no_referensi' => $noReferensi,
+                'catatan' => $this->keterangan,
+                'rekening_debit' => '2.1.01.01',
+                'rekening_kredit' => $rekening['purchase']['rekening_kredit'],
+            ]);
 
-        \App\Models\Purchase::where('id', $this->detailPurchase->id)->update([
-            'status' => $status,
-            'dibayar' => $totalDibayar,
-            'jumlah_utang' => max(0, $this->detailPurchase->total - $totalDibayar),
-            'kembalian' => 0,
-        ]);
+            PurchasePaymentSync::refreshPaymentStatus($purchase);
+        });
 
         $this->detailPurchase = \App\Models\Purchase::with('payments')->where('id', $this->detailPurchase->id)->first();
 

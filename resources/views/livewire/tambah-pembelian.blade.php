@@ -624,6 +624,10 @@
 
                     // Payment
                     this.jenisPembayaran = data.jenisPembayaran;
+                    this.metodeBayar = data.metodeBayar || 'tunai';
+                    this.$nextTick(() => {
+                        this.noRekening = data.noRekening || '';
+                    });
                     this.bayar = this.formatRupiah(data.bayar);
                     this.status = data.status;
 
@@ -1068,7 +1072,7 @@
                         },
                         jenisPembayaran: this.jenisPembayaran,
                         status: this.status,
-                        noRekening: (this.metodeBayar === 'transfer') ? this.noRekening : null,
+                        noRekening: ['transfer', 'qris'].includes(this.metodeBayar) ? this.noRekening : null,
                         bayar: this.parseFormatted(this.bayar),
                         kembalian: this.parseFormatted(this.kembalian),
                         grandTotal: this.parseFormatted(this.summary.grandTotal),
