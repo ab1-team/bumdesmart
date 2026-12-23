@@ -6,8 +6,14 @@ use App\Models\Payment;
 use App\Models\Purchase;
 use Illuminate\Support\Facades\DB;
 
+/**
+ * Maintains the invariant that active purchase payments debiting 1.1.03.01 total Purchase::total.
+ */
 class PurchasePaymentSync
 {
+    /**
+     * Sum active payments with jenis_transaksi=purchase and inventory debit account 1.1.03.01.
+     */
     public static function inventoryDebitTotal(Purchase $purchase): float
     {
         return (float) Payment::where('business_id', $purchase->business_id)
@@ -22,6 +28,9 @@ class PurchasePaymentSync
         return round((float) $purchase->total - self::inventoryDebitTotal($purchase), 2);
     }
 
+    /**
+     * Generate a payment number that is unique even among soft-deleted payments.
+     */
     public static function uniquePaymentNumber(string $base): string
     {
         $number = $base;
@@ -33,6 +42,9 @@ class PurchasePaymentSync
         return $number;
     }
 
+    /**
+     * Record an inventory debit shortfall as a piutang payment: debit 1.1.03.01, credit 2.1.01.01.
+     */
     public static function ensureInventoryDebit(Purchase $purchase): void
     {
         DB::transaction(function () use ($purchase) {
@@ -57,6 +69,9 @@ class PurchasePaymentSync
         });
     }
 
+    /**
+     * Recalculate paid totals and status from active payments excluding piutang, diskon and cashback.
+     */
     public static function refreshPaymentStatus(Purchase $purchase): void
     {
         $paid = (float) Payment::where('business_id', $purchase->business_id)
